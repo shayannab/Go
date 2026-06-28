@@ -1,0 +1,22 @@
+{
+  "A1": {
+    "number": "A1",
+    "is_booked": true
+  },
+  "A2": {
+    "number": "A2",
+    "is_booked": false
+  },
+  "A3": {
+    "number": "A3",
+    "is_booked": true
+  },
+  "B1": {
+    "number": "B1",
+    "is_booked": false
+  },
+  "B2": {
+    "number": "B2",
+    "is_booked": false
+  }
+}

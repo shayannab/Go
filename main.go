@@ -8,69 +8,109 @@ start the main function -> call handle function -> listen on port 8080
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
-	"encoding/json"
+	"os"
 )
+
 type Seat struct {
 	Number   string `json:"number"`
 	IsBooked bool   `json:"is_booked"`
 }
 
-var seats = map[string]*Seat{
-	"A1": {Number: "A1", IsBooked: false},
-	"A2": {Number: "A2", IsBooked: false},
-	"A3": {Number: "A3", IsBooked: true},
-	"B1": {Number: "B1", IsBooked: false},
-	"B2": {Number: "B2", IsBooked: false},
-}
+// Global seats map starts empty now!
+var seats = make(map[string]*Seat)
+const filename = "seats.json"
 
 func main() {
-	
+	// 1. Load existing data from the file before starting the web routes
+	loadDataFromFile()
+
 	http.HandleFunc("/seats", showSeatsJSON)
 	http.HandleFunc("/book", bookSeatJSON)
-	fmt.Println("Server starting on http://localhost:8080...")
+
+	fmt.Println("Persistent Server starting on http://localhost:8080...")
 	http.ListenAndServe(":8080", nil)
+}
+
+// 2. HELPER FUNCTION: Save current map data to a file
+func saveDataToFile() {
+	// Turn our map into a formatted JSON string (Indent makes it human-readable)
+	jsonData, err := json.MarshalIndent(seats, "", "  ")
+	if err != nil {
+		fmt.Println("❌ Error formatting JSON:", err)
+		return
+	}
+
+	// Write the JSON string to a file. 0644 sets standard file read/write permissions.
+	err = os.WriteFile(filename, jsonData, 0644)
+	if err != nil {
+		fmt.Println("❌ Error writing to file:", err)
+	}
+}
+
+// 3. HELPER FUNCTION: Load data from file when server boots up
+func loadDataFromFile() {
+	// Check if the file exists
+	if _, err := os.Stat(filename); os.IsNotExist(err) {
+		fmt.Println("📝 No existing save file found. Initializing default seats...")
+		// Default starter data if no file exists yet
+		seats = map[string]*Seat{
+			"A1": {Number: "A1", IsBooked: false},
+			"A2": {Number: "A2", IsBooked: false},
+			"A3": {Number: "A3", IsBooked: true},
+			"B1": {Number: "B1", IsBooked: false},
+			"B2": {Number: "B2", IsBooked: false},
+		}
+		saveDataToFile() // Create the file initially
+		return
+	}
+
+	// Read the file bytes
+	fileData, err := os.ReadFile(filename)
+	if err != nil {
+		fmt.Println("❌ Error reading file:", err)
+		return
+	}
+
+	// json.Unmarshal takes JSON bytes and decodes them BACK into our Go 'seats' map
+	err = json.Unmarshal(fileData, &seats)
+	if err != nil {
+		fmt.Println("❌ Error parsing file data:", err)
+		return
+	}
+	fmt.Println("✅ Successfully loaded seat data from disk!")
 }
 
 func showSeatsJSON(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-
-	err := json.NewEncoder(w).Encode(seats)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`{"error": "Failed to generate JSON"}`))
-	}
+	json.NewEncoder(w).Encode(seats)
 }
-
-type BookingResponse struct {
-	Success bool   `json:"success"`
-	Message string `json:"message"`
-}
-
 
 func bookSeatJSON(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	choice := r.URL.Query().Get("seat")
-	sendResponse := func(statusCode int, success bool, msg string) {
-		w.WriteHeader(statusCode)
-		resp := BookingResponse{Success: success, Message: msg}
-		json.NewEncoder(w).Encode(resp)
-	}
 
 	if choice == "" {
-		sendResponse(http.StatusBadRequest, false, "PLease provide a seat number.")
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error": "Please provide a seat number"}`))
 		return
 	}
 
 	seat, exists := seats[choice]
 
 	if !exists {
-		sendResponse(http.StatusNotFound, false, "Invalid seat number." )
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"error": "Seat not found"}`))
 	} else if seat.IsBooked {
-		sendResponse(http.StatusBadRequest, false, " Seat is already taken.")
+		w.WriteHeader(http.StatusConflict)
+		w.Write([]byte(`{"error": "Seat already taken"}`))
 	} else {
-		seat.IsBooked = true 
-		sendResponse(http.StatusOK, true, "Seat booked successfully.")
+		seat.IsBooked = true // 1. Update memory
+		
+		saveDataToFile()     // 2. CRUCIAL: Immediately sync memory to hard drive!
+		
+		w.Write([]byte(`{"success": true, "message": "Seat booked and saved!"}`))
 	}
 }
